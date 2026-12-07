@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ciroos Concept — AI SRE Incident RCA &amp; Safe Rollback Playbook</title>
+<style>
+  :root {
+    --bg: #0b101b;
+    --card: #121a2a;
+    --card2: #182338;
+    --border: #25344f;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --teal: #14b8a6;
+    --teal-soft: rgba(20, 184, 166, 0.14);
+    --red: #f43f5e;
+    --red-soft: rgba(244, 63, 94, 0.14);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245, 158, 11, 0.14);
+    --green: #22c55e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 20px;
+    line-height: 1.5;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  .banner {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--teal);
+    border-radius: 12px;
+    padding: 15px 18px;
+    margin-bottom: 18px;
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--teal);
+    background: var(--teal-soft);
+    padding: 3px 9px;
+    border-radius: 999px;
+    margin-bottom: 6px;
+  }
+  .banner p { font-size: 14px; color: #cbd5e1; }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  h1 { font-size: 21px; font-weight: 700; }
+  .sub { font-size: 13px; color: var(--muted); }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab {
+    background: var(--card2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tab.active { background: var(--teal); color: #042f2e; border-color: var(--teal); }
+  .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .title { font-size: 14px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .hyp {
+    background: var(--card2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    cursor: pointer;
+  }
+  .hyp.sel { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); }
+  .hyp-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .score { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+  .score.hi { background: var(--red-soft); color: #fda4af; }
+  .score.med { background: var(--amber-soft); color: #fcd34d; }
+  .score.lo { background: rgba(148,163,184,0.16); color: #cbd5e1; }
+  .ev-log {
+    margin-top: 8px;
+    background: #080c14;
+    border: 1px solid #1e2a40;
+    border-radius: 8px;
+    padding: 10px;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 11px;
+    color: #93c5fd;
+    white-space: pre-wrap;
+  }
+  .tl-item {
+    border-left: 2px solid var(--border);
+    padding-left: 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .tl-time { font-family: ui-monospace, SFMono-Regular, monospace; color: var(--teal); font-size: 11px; }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 7px 0;
+    border-bottom: 1px dashed #22304a;
+  }
+  .check-row:last-child { border-bottom: none; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .btn {
+    border: none;
+    border-radius: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn.dry { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+  .btn.exec { background: var(--teal); color: #042f2e; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .output {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #080c14;
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-size: 11px;
+    color: #86efac;
+    display: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="banner">
+    <div class="tag">Unofficial Concept by Khushboo Malik for Ciroos</div>
+    <p>I was going through Ciroos's AI SRE workflow and thought about how on-call engineers hesitate to let an agent execute rollbacks unless they can verify the correlated evidence and blast radius first. So I built a quick prototype of an RCA hypothesis ranker and dry-run rollback playbook using sample k8s telemetry. Would love to hear what you think!</p>
+  </div>
+
+  <div class="top">
+    <div>
+      <h1>AI SRE Incident RCA &amp; Safe Rollback Playbook</h1>
+      <div class="sub">Correlates deploy diffs, pod restarts, and DB metrics before gating automated remediation</div>
+    </div>
+    <div class="tabs" id="incTabs"></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="title"><span>Ranked Root-Cause Hypotheses</span><span class="sub" id="incMeta"></span></div>
+      <div id="hypList"></div>
+      <div class="title" style="margin-top:16px;"><span>Correlated Signal Timeline</span></div>
+      <div id="timeline"></div>
+    </div>
+
+    <div class="card">
+      <div class="title"><span>Human-in-the-Loop Rollback Gate</span><span class="sub" id="blastTag"></span></div>
+      <div class="sub" style="margin-bottom:10px;">Confirm pre-flight safety checks before executing remediation:</div>
+      <div id="checks"></div>
+      <div class="ev-log" id="cmdPreview"></div>
+      <div class="actions">
+        <button class="btn dry" id="dryBtn">1. Run Canary Dry-Run</button>
+        <button class="btn exec" id="execBtn" disabled>2. Approve &amp; Execute Rollback</button>
+      </div>
+      <div class="output" id="outLog"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const incidents = [
+    {
+      id: "INC-4082",
+      name: "Checkout API 502 Spike (prod-ap-south)",
+      meta: "SEV-1 · p99 4.8s · 14% 5xx",
+      blast: "3 pods / 1 deployment",
+      cmd: "kubectl rollout undo deployment/checkout-api -n payments --to-revision=41\n# Health gate: wait 60s, verify 5xx < 0.2% before closing alert",
+      hyps: [
+        { title: "Memory leak in v2.18.4 JSON streaming parser causing OOMKilled", conf: 92, cls: "hi", ev: "deploy checkout-api rev 42 at 14:11 UTC -> RSS climbed 512MB -> 2048MB in 7m\npod/checkout-api-7d9b OOMKilled (exit 137) x6\ngit diff: +buffer.concat() inside retry loop in webhook_handler.py" },
+        { title: "PostgreSQL primary connection pool exhaustion", conf: 34, cls: "med", ev: "pg_stat_activity active=68/200 (normal); latency spike follows pod restart, not DB lock." },
+        { title: "Upstream Stripe API latency degradation", conf: 11, cls: "lo", ev: "External Stripe p95 = 210ms (baseline 195ms). Unlikely primary cause." }
+      ],
+      timeline: [
+        { t: "14:11:04", m: "ArgoCD synced checkout-api rev 42 (commit 9a4f1c)" },
+        { t: "14:16:32", m: "Container memory hit 94% limit across 3 replicas" },
+        { t: "14:18:10", m: "First OOMKilled restart; ALB 502 rate crossed 5% threshold" },
+        { t: "14:18:45", m: "Ciroos AI SRE correlated commit diff + pod events -> 92% confidence" }
+      ],
+      checks: [
+        "Verify rev 41 container image digest still cached in ECR",
+        "Confirm no irreversible DB schema migration ran in rev 42",
+        "Verify canary traffic stays >= 66% healthy during rolling undo"
+      ]
+    },
+    {
+      id: "INC-4091",
+      name: "Redis Worker Queue Lag (ledger-sync)",
+      meta: "SEV-2 · queue depth 42,100",
+      blast: "ledger-worker HPA",
+      cmd: "kubectl patch hpa ledger-worker -n ledger -p '{\"spec\":{\"minReplicas\":8}}'\n# Rate limit DLQ replay to 200 msg/s to protect Postgres",
+      hyps: [
+        { title: "HPA maxReplicas capped at 4 after Terraform drift", conf: 88, cls: "hi", ev: "k8s HPA ledger-worker: current=4/4 desired=11 (capped)\nTerraform apply at 11:02 UTC reset maxReplicas from 12 -> 4." },
+        { title: "Poison pill webhook event blocking worker thread", conf: 29, cls: "med", ev: "DLQ error rate steady at 0.1%; workers processing normally at 100% CPU." }
+      ],
+      timeline: [
+        { t: "11:02:18", m: "Infra PR #812 accidentally pinned HPA maxReplicas=4" },
+        { t: "13:30:00", m: "Daily settlement batch enqueued 50k reconciliation jobs" },
+        { t: "13:34:12", m: "Queue lag crossed 10k SLA alert; Ciroos flagged HPA cap" }
+      ],
+      checks: [
+        "Confirm Postgres primary CPU < 55% before scaling workers to 8",
+        "Verify webhook consumer idempotency keys active on replay",
+        "Confirm cluster node autoscaler has free capacity in ap-south-1a"
+      ]
+    }
+  ];
+
+  let activeIdx = 0;
+  let selHyp = 0;
+  let dryDone = false;
+  let checkedState = [];
+
+  function render() {
+    const inc = incidents[activeIdx];
+    const tabs = document.getElementById("incTabs");
+    tabs.innerHTML = "";
+    incidents.forEach((x, i) => {
+      const b = document.createElement("button");
+      b.className = `tab ${i === activeIdx ? "active" : ""}`;
+      b.textContent = `${x.id}: ${x.name.split(" ")[0]} ${x.name.split(" ")[1]}`;
+      b.onclick = () => { activeIdx = i; selHyp = 0; dryDone = false; checkedState = x.checks.map(() => true); document.getElementById("outLog").style.display = "none"; render(); };
+      tabs.appendChild(b);
+    });
+
+    if (checkedState.length !== inc.checks.length) checkedState = inc.checks.map(() => true);
+    document.getElementById("incMeta").textContent = inc.meta;
+    document.getElementById("blastTag").textContent = `Blast radius: ${inc.blast}`;
+    document.getElementById("cmdPreview").textContent = inc.cmd;
+
+    const hypList = document.getElementById("hypList");
+    hypList.innerHTML = "";
+    inc.hyps.forEach((h, idx) => {
+      const div = document.createElement("div");
+      div.className = `hyp ${idx === selHyp ? "sel" : ""}`;
+      div.innerHTML = `
+        <div class="hyp-top"><span>${h.title}</span><span class="score ${h.cls}">${h.conf}% conf</span></div>
+        ${idx === selHyp ? `<div class="ev-log">${h.ev}</div>` : ""}
+      `;
+      div.onclick = () => { selHyp = idx; render(); };
+      hypList.appendChild(div);
+    });
+
+    document.getElementById("timeline").innerHTML = inc.timeline.map(x => `<div class="tl-item"><div class="tl-time">${x.t} UTC</div><div>${x.m}</div></div>`).join("");
+
+    const chkWrap = document.getElementById("checks");
+    chkWrap.innerHTML = "";
+    inc.checks.forEach((c, i) => {
+      const row = document.createElement("label");
+      row.className = "check-row";
+      row.innerHTML = `<input type="checkbox" ${checkedState[i] ? "checked" : ""} /> <span>${c}</span>`;
+      row.querySelector("input").onchange = (e) => { checkedState[i] = e.target.checked; updateBtns(); };
+      chkWrap.appendChild(row);
+    });
+    updateBtns();
+  }
+
+  function updateBtns() {
+    const allChecked = checkedState.every(Boolean);
+    document.getElementById("execBtn").disabled = !(dryDone && allChecked);
+  }
+
+  document.getElementById("dryBtn").onclick = () => {
+    dryDone = true;
+    const out = document.getElementById("outLog");
+    out.style.display = "block";
+    out.textContent = "[DRY-RUN OK] Simulated remediation on 1 canary pod.\nProjected 5xx drop: 14.2% -> 0.1% within 45s. Zero schema conflicts detected.\nReady for human approval.";
+    updateBtns();
+  };
+
+  document.getElementById("execBtn").onclick = () => {
+    const out = document.getElementById("outLog");
+    out.style.display = "block";
+    out.textContent = "[EXECUTED] Remediation applied with audit ID #AUD-7741.\nHealth check passed (60s window): error rate 0.08%, p99 latency 142ms.\nIncident summary drafted for postmortem.";
+  };
+
+  render();
+</script>
+</body>
+</html>
